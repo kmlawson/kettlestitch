@@ -477,6 +477,18 @@ extension AppDelegate {
                 try? FileManager.default.removeItem(at:out)
                 print("EXPORT_PDF passed")
             }
+            // Command-A selects every page with the keyboard on the canvas, and a field's own text while one is being typed in.
+            do {
+                self.project.selected=0;self.selectCurrent();self.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false);self.window.makeFirstResponder(canvas)
+                let item=NSApp.mainMenu!.item(withTitle:"Edit")!.submenu!.item(withTitle:"Select All")!
+                precondition(item.keyEquivalent=="a" && item.keyEquivalentModifierMask==[.command] && item.action==#selector(AppDelegate.selectAllHere(_:)))
+                self.selectAllHere(nil);precondition(self.table.selectedRowIndexes.count==self.project.pages.count && self.current==0,"Every page, and the one on screen stays")
+                self.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+                self.setPreview(false);self.window.makeFirstResponder(self.widthField)
+                if self.editedText != nil {self.selectAllHere(nil);precondition(self.table.selectedRowIndexes.count==1,"Typing in a field, Command-A is the field's")}
+                self.window.makeFirstResponder(canvas)
+                print("SELECT_ALL passed")
+            }
             // Pages are reordered by moving their rows; the page on screen stays on screen and Undo puts them back.
             let order=self.project.pages.map{$0.id}
             self.project.selected=0;self.selectCurrent();self.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)

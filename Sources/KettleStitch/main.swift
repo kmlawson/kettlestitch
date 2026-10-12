@@ -748,6 +748,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     func nextMatching(_ test:(Page)->Bool){guard let i=current else{return};for d in 1...project.pages.count {let j=(i+d)%project.pages.count;if test(project.pages[j]){show(j);return}};NSSound.beep()}
     @objc func nextReview(){nextMatching{!$0.reviewed}}
     @objc func nextFlagged(){nextMatching{$0.flagged==true}}
+    /// ⌘A: all the text of a field being typed in, or of another window; otherwise every page, wherever the
+    /// keyboard is in the main window.
+    @objc func selectAllHere(_ sender:Any?){
+        if editedText != nil || !(NSApp.keyWindow==nil || NSApp.keyWindow===window) || project.pages.isEmpty {NSApp.sendAction(#selector(NSText.selectAll(_:)),to:nil,from:sender);return}
+        selectAllPages()
+    }
     @objc func selectAllPages(){table.selectAll(nil);status.stringValue="\(table.selectedRowIndexes.count) pages selected — settings, flags, export and Send to \(ReviewChoice.provider.name) apply to all of them"}
     @objc func toggleFlag(){guard let i=current else{return};let on=project.pages[i].flagged != true;edit(targetIndexes,geometry:false){$0.flagged=on ? true:nil}}
     @objc func fit(){canvas.fit()}

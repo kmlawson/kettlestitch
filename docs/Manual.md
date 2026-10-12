@@ -79,7 +79,7 @@ Things to know about the proposals:
 
 ## Working on several pages at once
 
-Shift-click or ⌘-click in the sidebar, or choose **Page ▸ Select All Pages** (⇧⌘A). The photograph on screen stays on screen. Image settings, page format, flags, rotation, splits, deskew, smudge removal, Remove from Project, the export window's Selected Pages choice and the second opinion then apply to the whole selection. Cropping always applies to the photograph on screen only.
+Shift-click or ⌘-click in the sidebar, or press **⌘A**, which selects every page wherever the keyboard is in the window (while you type in a field it selects that field's text, as usual). **Page ▸ Select All Pages** (⇧⌘A) does the same. The photograph on screen stays on screen. Image settings, page format, flags, rotation, splits, deskew, smudge removal, Remove from Project, the export window's Selected Pages choice and the second opinion then apply to the whole selection. Cropping always applies to the photograph on screen only.
 
 Right-clicking a row acts on that row, or on the whole selection if the row is part of it.
 

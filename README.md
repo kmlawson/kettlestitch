@@ -177,7 +177,7 @@ Single keys act on the main window and are off while you type in a field. Letter
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | ⇧⌘C / ⇧⌘V | Copy / paste a page's image settings and page format |
 | ⌥⌘C / ⌥⌘V | Copy / paste a page's rotation |
-| ⇧⌘A | Select all pages |
+| ⌘A or ⇧⌘A | Select all pages (⌘A selects text instead while you type in a field) |
 | ⇧⌘U | Next flagged page |
 | ⌘⌫ | Remove the selected pages from the project |
 | ⌘1 / ⌘2 / ⌘3 | Apply the three most used image-settings presets to the selected pages |

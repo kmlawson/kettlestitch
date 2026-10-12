@@ -76,7 +76,7 @@ extension AppDelegate: NSMenuItemValidation, NSMenuDelegate {
         add(edit,"Undo",#selector(undo),"z");add(edit,"Redo",#selector(redo),"z",[.command,.shift])
         let legacy=add(edit,"Redo",#selector(redo),"y");legacy.isHidden=true;legacy.allowsKeyEquivalentWhenHidden=true
         edit.addItem(.separator())
-        add(edit,"Cut",#selector(NSText.cut(_:)),"x",own:false);add(edit,"Copy",#selector(NSText.copy(_:)),"c",own:false);add(edit,"Paste",#selector(NSText.paste(_:)),"v",own:false);add(edit,"Select All",#selector(NSText.selectAll(_:)),"a",own:false)
+        add(edit,"Cut",#selector(NSText.cut(_:)),"x",own:false);add(edit,"Copy",#selector(NSText.copy(_:)),"c",own:false);add(edit,"Paste",#selector(NSText.paste(_:)),"v",own:false);add(edit,"Select All",#selector(selectAllHere(_:)),"a")
         edit.addItem(.separator())
         add(edit,"Copy Settings",#selector(copySettings),"c",[.command,.shift]);add(edit,"Paste Settings",#selector(pasteSettings),"v",[.command,.shift])
         add(edit,"Copy Rotation",#selector(copyRotation),"c",[.command,.option]);add(edit,"Paste Rotation",#selector(pasteRotation),"v",[.command,.option])
