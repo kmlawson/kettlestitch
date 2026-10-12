@@ -86,6 +86,10 @@ final class SettingsController: NSObject {
     /// Off unless the user turns it on: the app then asks GitHub once at launch whether a newer version exists.
     static let startupUpdateKey="checkForUpdatesOnStartup"
     let startupUpdates=NSButton(checkboxWithTitle:"Check for updates on startup",target:nil,action:nil)
+    /// Working copies of photographs on this Mac's own disk.
+    let workingCopies=NSButton(checkboxWithTitle:"Keep working copies of photographs on this Mac",target:nil,action:nil)
+    let clearCopies=NSButton(title:"Remove Copies",target:nil,action:nil),copiesSize=NSTextField(labelWithString:"")
+    var onCache:(()->Void)?
     /// How picture zones on Black & White pages are rendered, in the order offered.
     static let zoneKey="pictureZoneMode",zoneModes:[(title:String,mode:Cleanup)]=[("Grayscale",.grayscale),("Color",.color),("None",.none)]
     static var zoneMode:Cleanup {zoneModes.first{$0.mode.rawValue==UserDefaults.standard.string(forKey:zoneKey)}?.mode ?? .grayscale}
@@ -117,10 +121,16 @@ final class SettingsController: NSObject {
         autosave.target=self;autosave.action=#selector(autosaveChanged);autosave.state=UserDefaults.standard.bool(forKey:Self.autosaveKey) ? .on:.off
         zones.addItems(withTitles:Self.zoneModes.map{$0.title});zones.selectItem(at:Self.zoneModes.firstIndex{$0.mode==Self.zoneMode} ?? 0)
         zones.target=self;zones.action=#selector(zonesChanged)
+        workingCopies.target=self;workingCopies.action=#selector(workingCopiesChanged);workingCopies.state=UserDefaults.standard.bool(forKey:AppDelegate.cacheKey) ? .on:.off
+        clearCopies.target=self;clearCopies.action=#selector(removeCopies);clearCopies.controlSize = .small;copiesSize.font = .systemFont(ofSize:11);copiesSize.textColor = .secondaryLabelColor
+        let copies=NSStackView(views:[clearCopies,copiesSize]);copies.spacing=8;showCopiesSize()
         startupUpdates.target=self;startupUpdates.action=#selector(startupUpdatesChanged);startupUpdates.state=UserDefaults.standard.bool(forKey:Self.startupUpdateKey) ? .on:.off
         let grid=NSGridView(views:[
             [label("Project:"),autosave],
             [empty,help("Applies once the project has been saved to a file; File ▸ Save writes it at any time. An untitled session is always kept as you work.")],
+            [label("Photographs:"),workingCopies],
+            [empty,copies],
+            [empty,help("Each photograph is read from its own disk once and a reduced copy kept in this Mac's cache, up to 3 GB, so that pages show at once even when the photographs are on an external disk that has gone to sleep. Exports are always made from the originals. The copies never leave this Mac.")],
             [label("Updates:"),startupUpdates],
             [empty,help("Asks GitHub once, when KettleStitch opens, whether a newer version exists, and says so in the status bar. Nothing is downloaded, and nothing about you or your work is sent.")],
             [label("Picture Zones:"),zones],
@@ -164,7 +174,7 @@ final class SettingsController: NSObject {
         if !saved,Keychain.replacedSinceLaunch {state.stringValue="Cannot read the keychain until reopened";state.textColor = .systemOrange;explain(Keychain.reopenAdvice)}
     }
     func explain(_ text:String){message.stringValue=text;message.isHidden=false;resize()}
-    func show(){provider.selectItem(at:ReviewProvider.allCases.firstIndex(of:ReviewChoice.provider) ?? 0);showProvider();window.makeKeyAndOrderFront(nil);window.makeFirstResponder(key)}
+    func show(){showCopiesSize();provider.selectItem(at:ReviewProvider.allCases.firstIndex(of:ReviewChoice.provider) ?? 0);showProvider();window.makeKeyAndOrderFront(nil);window.makeFirstResponder(key)}
     /// Sizes the window to the General tab, which is the taller; the Shortcuts tab's list fills whatever that gives it.
     func resize(){
         let fit=general.fittingSize,chrome=NSSize(width:tabs.frame.width-tabs.contentRect.width+16,height:tabs.frame.height-tabs.contentRect.height+16)
@@ -183,6 +193,15 @@ final class SettingsController: NSObject {
         let mode=Self.zoneModes[max(0,zones.indexOfSelectedItem)].mode
         UserDefaults.standard.set(mode.rawValue,forKey:Self.zoneKey);Imaging.pictureZoneMode=mode;onChange?()
     }
+    func showCopiesSize(){
+        copiesSize.stringValue="…"
+        DispatchQueue.global(qos:.utility).async{[weak self] in
+            let bytes=PhotoCache(folder:AppDelegate.cacheFolder,limit:AppDelegate.cacheLimit).size
+            DispatchQueue.main.async{self?.copiesSize.stringValue=bytes==0 ? "None kept":ByteCountFormatter.string(fromByteCount:Int64(bytes),countStyle:.file)+" kept";self?.clearCopies.isEnabled=bytes>0}
+        }
+    }
+    @objc func workingCopiesChanged(){UserDefaults.standard.set(workingCopies.state == .on,forKey:AppDelegate.cacheKey);onCache?()}
+    @objc func removeCopies(){PhotoCache(folder:AppDelegate.cacheFolder,limit:AppDelegate.cacheLimit).clear();showCopiesSize()}
     @objc func startupUpdatesChanged(){UserDefaults.standard.set(startupUpdates.state == .on,forKey:Self.startupUpdateKey)}
     @objc func autosaveChanged(){UserDefaults.standard.set(autosave.state == .on,forKey:Self.autosaveKey)}
     @objc func modelChanged(){UserDefaults.standard.set(ReviewModel.models(for:chosen)[max(0,model.indexOfSelectedItem)].id,forKey:ReviewChoice.modelKey(chosen))}

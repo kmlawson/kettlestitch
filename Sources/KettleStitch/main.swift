@@ -141,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var copiedSettings: (Adjustments?,PageFormat?)?
     var copiedRotation: Int?
     var pixelSizes: [String:CGSize]=[:]
+    var pixelSizeAsked=Set<String>()
+    /// Makes working copies of the project's photographs in the background, one at a time.
+    let prefetchQueue=OperationQueue()
     var exportOptions=ExportOptions()
     var exportSheet: ExportSheetController?
     var settings: SettingsController?
@@ -276,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             if self.write() {self.status.stringValue="Auto-saved \(self.projectURL.lastPathComponent)"}
         }
         status.stringValue=project.pages.isEmpty ? "Drop photographs here, or choose File ▸ Import Photographs":"Press ? for keyboard shortcuts"
-        checkForUpdatesAtStartup()
+        checkForUpdatesAtStartup();UserDefaults.standard.register(defaults:[AppDelegate.cacheKey:true]);applyCacheSetting()
         if !settingsSetAside.isEmpty {status.stringValue="Your saved \(settingsSetAside.joined(separator:" and ")) could not be read and were set aside; the app starts without them"}
         DispatchQueue.main.async{if let found=self.crashFound {self.handleCrash(found)};self.offerRecovery()}
         window.delegate=self;window.registerForDraggedTypes([.fileURL])
@@ -381,7 +384,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     @objc func movePagesDown(){let rows=IndexSet(targetIndexes);guard let last=rows.last,last<project.pages.count-1 else{NSSound.beep();return};movePages(rows,to:last+2)}
     /// True when the photograph is missing, or has failed to load as often as is worth trying.
     func thumbnailUnreadable(_ path:String)->Bool {
-        (thumbnailFailures[path] ?? 0)>=ThumbnailPolicy.attempts || !FileManager.default.fileExists(atPath:path)
+        (thumbnailFailures[path] ?? 0)>=ThumbnailPolicy.attempts || !photographThere(path)
+    }
+    /// True when the photograph can be had: there is a working copy of it on this Mac, or its file is there. The
+    /// copy is looked for first, since asking a sleeping disk about a file can take seconds.
+    func photographThere(_ path:String)->Bool {PhotoCache.shared?.holds(path) == true || FileManager.default.fileExists(atPath:path)}
+    // MARK: Working copies
+    static let cacheKey="keepWorkingCopies",cacheLimit=3_000_000_000
+    static var cacheFolder:URL {FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("local.kettlestitch.app/Photographs",isDirectory:true)}
+    /// Turns working copies on or off as the setting says. A test run keeps none unless it is the test of them.
+    func applyCacheSetting(){
+        let wanted=testDirectory == nil ? UserDefaults.standard.bool(forKey:AppDelegate.cacheKey):ProcessInfo.processInfo.environment["KETTLESTITCH_TEST_CACHE"] != nil
+        if wanted,PhotoCache.shared == nil {
+            let folder=testDirectory.map{URL(fileURLWithPath:$0).appendingPathComponent("Photographs")} ?? AppDelegate.cacheFolder
+            let cache=PhotoCache(folder:folder,limit:AppDelegate.cacheLimit);PhotoCache.shared=cache
+            DispatchQueue.global(qos:.utility).async{cache.trim()}
+            prefetch()
+        } else if !wanted {prefetchQueue.cancelAllOperations();PhotoCache.shared=nil}
+    }
+    /// Reads every photograph of the project once, nearest the page on screen first, so that each has a working
+    /// copy and nothing later has to wait for the photographs' disk. Copies already there are checked against
+    /// their photographs. The page on screen always goes first: this waits while it is being read.
+    func prefetch(){
+        guard let cache=PhotoCache.shared,prefetchQueue.operationCount==0,!project.pages.isEmpty else{return}
+        prefetchQueue.maxConcurrentOperationCount=1;prefetchQueue.qualityOfService = .utility
+        let token=sessionID,here=project.selected
+        let paths=project.pages.indices.sorted{abs($0-here)<abs($1-here)}.map{project.pages[$0].path}
+        var made=0
+        for path in paths {
+            prefetchQueue.addOperation{[weak self] in
+                guard let self,DispatchQueue.main.sync(execute:{self.sessionID==token}) else{return}
+                while self.displayQueue.operationCount>0 {Thread.sleep(forTimeInterval:0.05)}
+                if cache.holds(path) {
+                    if !cache.validate(path) {DispatchQueue.main.async{self.photographChanged(path)}}
+                } else if (try? Imaging.load(URL(fileURLWithPath:path),maxPixel:PhotoCache.pixels)) != nil {made+=1}
+            }
+        }
+        prefetchQueue.addOperation{[weak self] in let count=made;guard count>0 else{return}
+            DispatchQueue.main.async{guard let self,self.sessionID==token,!self.exporting,!self.detecting else{return};self.status.stringValue="Working copies of \(count) photograph\(count==1 ? "":"s") are now kept on this Mac, so pages show without waiting for their disk"}
+        }
+    }
+    /// A photograph is no longer the one its working copy was made from: everything made from the copy is let go.
+    func photographChanged(_ path:String){
+        decoded[path]=nil;thumbs[path]=nil;previewSources[path]=nil;pixelSizes[path]=nil
+        for page in project.pages where page.path==path {previewThumbs[page.id]=nil}
+        reloadRows(showing:path)
+        if let i=current,project.pages[i].path==path {loadCurrent()}
     }
     /// Loads a photograph's sidebar picture in the background. A picture belongs to its file, not to the page list
     /// as it was when asked for: it is kept whatever has been removed, reordered or stopped since, and shown in
@@ -524,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 case .failure(let e):
                     // A file that is there and whole is tried again before the page is called unreadable: a read can fail once.
                     let url=URL(fileURLWithPath:p.path),cutShort=Imaging.incomplete(url) != nil,held=Imaging.isHeld(p.path)
-                    if !cutShort,!held,FileManager.default.fileExists(atPath:p.path),self.displayFailures<2 {
+                    if !cutShort,!held,self.photographThere(p.path),self.displayFailures<2 {
                         self.displayFailures+=1;self.displayRecoveries+=1
                         DispatchQueue.main.asyncAfter(deadline:.now()+0.4){[weak self] in guard let self,self.displayToken==token else{return};self.loadCurrent()}
                         return
@@ -543,7 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         guard window.isVisible,let i=current,displayQueue.operationCount==0,Date().timeIntervalSince(displayAsked ?? .distantPast)>1.5 else{return}
         let failed = !canvas.placeholder.isEmpty && canvas.placeholder != "Reading the photograph…"
         if original == nil {
-            guard !failed,FileManager.default.fileExists(atPath:project.pages[i].path) else{return}
+            guard !failed,photographThere(project.pages[i].path) else{return}
             displayRecoveries+=1;loadCurrent()
         } else if canvas.preview,!canvas.outputShown || canvas.image == nil {
             displayRecoveries+=1;displayAsked=Date();renderPreview()
@@ -565,7 +613,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
     }
     func outputPixelSize(_ p:Page)->CGSize {
-        if pixelSizes[p.path]==nil {pixelSizes[p.path]=Imaging.pixelSize(URL(fileURLWithPath:p.path))}
+        if pixelSizes[p.path]==nil {
+            // From the working copy's note when there is one. Otherwise it is asked of the photograph's own disk
+            // away from the main thread, which a sleeping disk would hold up for seconds.
+            if let noted=PhotoCache.shared?.originalSize(p.path) {pixelSizes[p.path]=noted}
+            else if !pixelSizeAsked.contains(p.path) {
+                pixelSizeAsked.insert(p.path);let path=p.path
+                DispatchQueue.global(qos:.userInitiated).async{[weak self] in
+                    let size=Imaging.pixelSize(URL(fileURLWithPath:path))
+                    DispatchQueue.main.async{guard let self else{return};self.pixelSizeAsked.remove(path);guard let size else{return};self.pixelSizes[path]=size
+                        if let i=self.current,self.project.pages[i].path==path {self.refreshDetail()}}
+                }
+            }
+        }
         guard let source=pixelSizes[p.path] else{return .zero}
         return OutputGeometry.pixelSize(quad:p.quad,sourceWidth:Double(source.width),sourceHeight:Double(source.height),rotation:p.rotation)
     }
@@ -1310,7 +1370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 let wasEmpty=self.project.pages.isEmpty
                 self.restructure{self.project.pages += added;if wasEmpty{self.project.selected=0}}
                 self.status.stringValue="Imported \(added.count) photograph\(added.count==1 ? "":"s") · proposing crops"
-                self.detectPending()
+                self.detectPending();self.prefetch()
                 self.warnIncomplete(cutShort)
             }
         }
@@ -1343,7 +1403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
     /// Replaces the project on screen with another. What was open has been saved or let go by now.
     func show(_ loaded:Project,at url:URL){
-        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];reloadPages();selectCurrent();DispatchQueue.main.async{self.findMissingPhotographs()}}
+        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];reloadPages();selectCurrent();prefetchQueue.cancelAllOperations();DispatchQueue.main.async{self.findMissingPhotographs();self.prefetch()}}
     }
     @objc func locatePhotographs(){findMissingPhotographs();if Relink.missing(project.pages,exists:FileManager.default.fileExists(atPath:)).isEmpty {status.stringValue="Every photograph is where the project expects it"}}
     /// A project holds each photograph's full path. When some are gone, the project's own folder is tried first;
@@ -1632,6 +1692,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     @objc func showSettings(){
         if settings == nil {
             settings=SettingsController()
+            settings!.onCache={[weak self] in self?.applyCacheSetting()}
             settings!.keys.bindings={[weak self] in self?.keyBindings ?? KeyBindings()}
             settings!.keys.change={[weak self] in self?.setKeyBindings($0)}
             // A change to how picture zones are kept shows at once, in the preview and in the sidebar's pictures.

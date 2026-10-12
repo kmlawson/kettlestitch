@@ -20,6 +20,7 @@ It is named after the kettle stitch, a knot that links one sewn section of a boo
 - **Deskew** to level the lines of text, separately for each half of a split spread. Currently does not work very well.
 - **Cleanup**: grayscale, black and white with speck removal, exposure, brightness, contrast and sharpness, with picture zones that keep their tones on a black-and-white page.
 - **Keys you can change**: every single-key command can be given another key in Settings ▸ Shortcuts.
+- **Working copies** of photographs on your Mac, so a book on a sleeping external disk still shows at once; exports always use the originals.
 - **Named presets** for image settings, applied to any selection of pages.
 - **Smudge brush** to blur text that should not be readable in the output, with adjustable grain so the patch stands out less, and a **clone brush** to paint a copy of one part of the page over another.
 - **Preview** of the corrected page as it will be exported, kept on as you move from page to page.
@@ -207,6 +208,8 @@ Single keys act on the main window and are off while you type in a field. Letter
 ## Privacy
 
 Everything happens on your Mac. Nothing is sent anywhere unless you ask for a second opinion on a page, which uploads a reduced copy of that page and its crop to the provider you chose, under your own API key. Exports carry no metadata from your photographs.
+
+To keep pages quick when the photographs are on an external disk, KettleStitch keeps reduced working copies of them in its cache folder on your Mac (`~/Library/Caches/local.kettlestitch.app/Photographs`, up to 3 GB). They never leave the Mac, and Settings turns this off and removes them.
 
 ## API keys and security
 

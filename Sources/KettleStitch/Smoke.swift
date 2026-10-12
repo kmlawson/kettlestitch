@@ -664,6 +664,74 @@ extension AppDelegate {
             }
             return
         }
+        if CommandLine.arguments.contains("--disk-away") {
+            // Working copies: once every photograph has been read, the disk they are on is taken away, and every
+            // page must still show, with its sidebar picture, and promptly.
+            setvbuf(stdout,nil,_IONBF,0);stressRunning=true
+            func after(_ seconds:Double,_ work:@escaping()->Void){DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:work)}
+            func shown()->Bool {self.original != nil && self.canvas.image != nil && (!self.canvas.preview || self.canvas.outputShown) && self.displayQueue.operationCount==0}
+            after(2){
+                precondition(PhotoCache.shared != nil,"Run with KETTLESTITCH_TEST_CACHE set")
+                func copied(){
+                    guard self.prefetchQueue.operationCount==0,self.project.pages.allSatisfy({PhotoCache.shared!.holds($0.path)}) else{after(0.2){copied()};return}
+                    PhotoCache.shared!.waitUntilWritten()
+                    print("DISK_AWAY copies of all \(self.project.pages.count) photographs made, \(PhotoCache.shared!.size/1_000_000) MB")
+                    let command=ProcessInfo.processInfo.environment["KETTLESTITCH_DISK_AWAY"] ?? "true"
+                    let p=Process();p.executableURL=URL(fileURLWithPath:"/bin/sh");p.arguments=["-c",command];try? p.run();p.waitUntilExit()
+                    let gone=self.project.pages.filter{!FileManager.default.fileExists(atPath:$0.path)}.count
+                    print("DISK_AWAY photographs no longer reachable: \(gone) of \(self.project.pages.count)")
+                    self.decoded=[:];self.thumbs=[:];self.previewSources=[:];self.previewThumbs=[:];self.pixelSizes=[:];self.setPreview(true)
+                    var times:[Double]=[],steps=0
+                    func step(){
+                        guard steps<self.project.pages.count else{
+                            let blank=(0..<self.project.pages.count).filter{self.thumbnailUnreadable(self.project.pages[$0].path)}
+                            print("DISK_AWAY every page shown: worst \(String(format:"%.2f",times.max()!))s, rows marked unreadable \(blank), sizes known \(self.pixelSizes.count)")
+                            precondition(times.allSatisfy{$0<5} && blank.isEmpty && gone==self.project.pages.count);self.unsaved=false;exit(0)
+                        }
+                        self.show(steps);steps+=1;let began=Date()
+                        func wait(){let took=Date().timeIntervalSince(began);if shown() || took>10 {times.append(took);_=self.outputPixelSize(self.project.pages[steps-1]);after(0.05){step()}} else {after(0.01){wait()}}}
+                        wait()
+                    }
+                    step()
+                }
+                copied()
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--after-export") {
+            // How long pages take to show before an export and after it, and what the app holds in memory.
+            setvbuf(stdout,nil,_IONBF,0);stressRunning=true
+            func after(_ seconds:Double,_ work:@escaping()->Void){DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:work)}
+            func memory()->Int {var info=mach_task_basic_info(),count=mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size/MemoryLayout<natural_t>.size)
+                _=withUnsafeMutablePointer(to:&info){$0.withMemoryRebound(to:integer_t.self,capacity:Int(count)){task_info(mach_task_self_,task_flavor_t(MACH_TASK_BASIC_INFO),$0,&count)}};return Int(info.resident_size)/1_000_000}
+            func shown()->Bool {self.original != nil && self.canvas.image != nil && (!self.canvas.preview || self.canvas.outputShown) && self.displayQueue.operationCount==0}
+            func walk(_ label:String,_ done:@escaping()->Void){
+                var times:[Double]=[],steps=0
+                func step(){
+                    guard steps<24 else{let sorted=times.sorted();print("AFTER_EXPORT \(label): median \(String(format:"%.2f",sorted[sorted.count/2]))s, worst \(String(format:"%.2f",sorted.last!))s, slow (>1s) \(times.filter{$0>1}.count) of \(times.count), memory \(memory()) MB, thumbs queued \(self.thumbnailQueue.operationCount)");done();return}
+                    steps+=1;self.show((self.project.selected+7)%self.project.pages.count);let began=Date()
+                    func wait(){let took=Date().timeIntervalSince(began);if shown() || took>30 {times.append(took);after(0.15){step()}} else {after(0.01){wait()}}}
+                    wait()
+                }
+                step()
+            }
+            after(3){
+                self.project.selected=0;self.selectCurrent();self.setPreview(true)
+                var options=self.exportOptions
+                if let text=ProcessInfo.processInfo.environment["KETTLESTITCH_EXPORT_OPTIONS"],let given=try? JSONDecoder().decode(ExportOptions.self,from:Data(text.utf8)) {options=given}
+                let pdf=self.supportURL.appendingPathComponent("after-export.pdf")
+                after(4){walk("before"){
+                    let began=Date();self.runExport(self.project.pages,options,pdf)
+                    func exported(){
+                        guard !self.exporting else{after(0.2){exported()};return}
+                        print("AFTER_EXPORT export took \(String(format:"%.0f",Date().timeIntervalSince(began)))s: \(self.status.stringValue), memory \(memory()) MB")
+                        walk("straight after"){after(20){walk("20 s later"){try? FileManager.default.removeItem(at:pdf);self.unsaved=false;exit(0)}}}
+                    }
+                    exported()
+                }}
+            }
+            return
+        }
         if CommandLine.arguments.contains("--stress") {
             // Many edits and steps in quick succession, as a person works: after each burst the page on screen must
             // show, and the time it takes is measured. Every step is its own turn of the main thread, as a key press is.

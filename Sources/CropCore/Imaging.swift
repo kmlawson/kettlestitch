@@ -17,13 +17,17 @@ public enum Imaging {
     }
     public static func aspectRatio(_ url: URL) -> Double? {pixelSize(url).map{Double($0.width/$0.height)}}
     public static func load(_ url: URL, maxPixel: Int) throws -> CGImage {
-        // A file cut short opens all the same, with gray or black where the picture is missing; it is refused here.
-        if let problem=incomplete(url) {throw CropError.message(problem)}
         // A photograph that was being read when the app last crashed is left alone until the user says to try it again.
         if isHeld(url.path) {throw CropError.message("“\(url.lastPathComponent)” has been set aside: KettleStitch closed unexpectedly while reading it. File ▸ Try Set-Aside Photographs Again reads it once more.")}
+        // A working copy on this Mac answers at once, where the photograph's own disk may be asleep.
+        if let copy=PhotoCache.shared?.image(for:url.path,maxPixel:maxPixel) {return copy}
+        // A file cut short opens all the same, with gray or black where the picture is missing; it is refused here.
+        if let problem=incomplete(url) {throw CropError.message(problem)}
         noteReading(url.path,begun:true);defer {noteReading(url.path,begun:false)}
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else {throw CropError.message("Cannot read image: \(url.lastPathComponent)")}
+        // Read at the size a page is shown at, it is kept for next time.
+        if maxPixel == PhotoCache.pixels {PhotoCache.shared?.store(image,for:url.path)}
         return image
     }
     /// Divides out a blurred estimate of the paper, evening shadows and whitening the background.

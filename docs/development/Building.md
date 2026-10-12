@@ -42,6 +42,8 @@ Setting `KETTLESTITCH_TEST_DIR` to a folder puts the app in test mode: it uses t
 | `KettleStitch --bench` | Times stepping through a long project near its start, middle and end. Needs more than 30 pages. |
 | `KettleStitch --bench --thumbs` | Exercises the sidebar pictures: removing pages, black-and-white preview, a lost picture, a stuck request, a missing file. Add `--early` to start while pictures are still loading. |
 | `KettleStitch --bench --stress [seed]` | Makes 120 bursts of rapid edits and page changes and reports how long the page on screen takes to show, and any that never does. |
+| `KETTLESTITCH_TEST_CACHE=1 KETTLESTITCH_DISK_AWAY="…" KettleStitch --bench --disk-away` | Makes working copies of every photograph, runs the given shell command (meant to unmount the disk they are on), then checks that every page still shows. |
+| `KettleStitch --bench --after-export` | Times stepping through pages before and after exporting a PDF. |
 | `KettleStitch --bench --large-sidebar` | Writes a screenshot of the large sidebar layout. |
 | `KETTLESTITCH_REPORT=file KettleStitch` | Writes the page count and window title after launch and quits. |
 

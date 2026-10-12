@@ -246,6 +246,7 @@ A model's corners are estimates; treat them like any other proposal.
 - **Opening a project after a crash:** if changes to it were kept, you are asked whether to carry on from them or open the project as last saved.
 - **What else a crash leaves:** the next launch tells you what was under way. A half-written PDF is removed (a PDF that was already at the destination was never touched); an unfinished folder of images is pointed out. Crop and split proposals that had not reached a page can simply be asked for again. The photographs being read at the moment of the crash are **set aside** in case one of them caused it: they show as unreadable until you choose **File ▸ Try Set-Aside Photographs Again**.
 - **Moved photographs:** if a project cannot find its photographs, it looks in its own folder and then asks where they are now. They are matched by file name and by as many of their old folders as still enclose them, so you can choose a folder above several moved folders. When pages expect photographs of the same name from different folders and only one of that name is found, none is attached and you are told, since a wrong photograph is worse than a missing one. **File ▸ Locate Missing Photographs…** asks again later.
+- **Working copies:** each photograph is read from its own disk once, and a reduced copy (about 3 MB) is kept in this Mac's cache, `~/Library/Caches/local.kettlestitch.app/Photographs`, up to 3 GB with the oldest removed first. Pages, sidebar pictures, crop proposals and the preview are then made from the copy, so a book on an external disk that has gone to sleep still shows at once. Copies are made in the background when a project is opened or photographs are imported, and a copy is dropped if its photograph has changed. **Exports are always made from the originals**, so the disk is needed then. Settings ▸ General turns this off and removes the copies.
 - **API keys** are in your login keychain, one for each provider.
 - **The usage log** for second opinions is `claude-usage.json` in the same Application Support folder.
 - Projects from the app's earlier names, `.pagecrop` and `.scanseamstress`, still open.
@@ -253,6 +254,8 @@ A model's corners are estimates; treat them like any other proposal.
 ## Troubleshooting
 
 **macOS will not open the app.** It is not notarized. Try to open it once, then use System Settings ▸ Privacy & Security ▸ Open Anyway. The README's install section has the steps.
+
+**Pages are slow to show when the photographs are on an external disk.** A disk that has gone to sleep takes several seconds to answer. Leave **Keep working copies of photographs on this Mac** on in Settings: after the first pass through a book nothing but export needs that disk.
 
 **The page stays blank.** The canvas says "Reading the photograph…" when a page takes more than a moment, and every couple of seconds KettleStitch checks that the page on screen did arrive and asks for it again if not. If a page stays blank with no message for longer than that, please report what you had just done. The picture cannot be dragged out of the window: at least a margin of it always stays in view, and **f** fits it again.
 
