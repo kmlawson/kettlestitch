@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var crashFound: CrashJournal?
     /// The incomplete files named by the last import.
     var incompleteNames:[String]=[]
+    var stressRunning=false
     /// Saved settings found unreadable at launch and kept under another name.
     var settingsSetAside:[String]=[]
     /// Edit ▸ Image Settings Preset, filled each time it opens.
@@ -188,6 +189,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     var thumbnailFailures:[String:Int]=[:]
     var previewPending=Set<UUID>()
     var thumbnailRecoveries=0
+    /// The reduced photographs that sidebar previews are made from, kept so that a change of settings redraws the
+    /// pictures from memory. Reading each photograph from disk again for every change held up the page on screen:
+    /// the system decodes one HEIC at a time, whoever asks.
+    var previewSources:[String:CGImage]=[:]
+    /// How many times the page on screen had to be asked for again because nothing came.
+    var displayRecoveries=0
+    /// When the page on screen was asked for, and how often reading it has failed.
+    var displayAsked:Date?
+    var displayFailures=0
     var thumbnailTimer: Timer?
     var sidebarLayoutItem: NSToolbarItem?,sidebarLayoutMenuItem: NSMenuItem?
     /// The toolbar button shows the layout it switches to.
@@ -330,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     /// different size in each, so they are loaded again.
     func setSidebarLarge(_ on:Bool){
         ThumbnailPolicy.large=on;UserDefaults.standard.set(on,forKey:"sidebarLargePictures")
-        thumbs=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailFailures=[:]
+        thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailFailures=[:]
         table.rowHeight=ThumbnailPolicy.rowHeight
         let selected=table.selectedRowIndexes
         reloadPages()
@@ -407,6 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let order=project.pages.indices.sorted{abs($0-centre)<abs($1-centre)}.prefix(ThumbnailPolicy.kept*3/4)
         let paths=Set(order.map{project.pages[$0].path}),ids=Set(order.map{project.pages[$0].id})
         thumbs=thumbs.filter{paths.contains($0.key)};previewThumbs=previewThumbs.filter{ids.contains($0.key)};turnedThumbs=[:]
+        previewSources=previewSources.filter{paths.contains($0.key)}
     }
     /// The sidebar picture for a page: the photograph, or in preview what export will make of it.
     func thumbnail(_ p:Page)->NSImage? {
@@ -416,14 +427,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let look=PreviewThumbnail.look(p),made=previewThumbs[p.id]
         if let made,made.look==look {return made.image}
         if !previewPending.contains(p.id) {
-            previewPending.insert(p.id);let small=plain.cgImage(forProposedRect:nil,context:nil,hints:nil)
+            previewPending.insert(p.id);let small=plain.cgImage(forProposedRect:nil,context:nil,hints:nil),kept=previewSources[p.path]
             thumbnailQueue.addOperation{[weak self] in
                 // Cleanup is tuned for print at reading size: worked on the tiny sidebar picture it wipes a page of
                 // text to plain white, which looked as if the picture had gone. So the preview is made from a
                 // larger copy of the photograph and then reduced.
-                let source=(try? Imaging.load(URL(fileURLWithPath:p.path),maxPixel:ThumbnailPolicy.previewSourcePixels)) ?? small
+                let read=kept == nil ? try? Imaging.load(URL(fileURLWithPath:p.path),maxPixel:ThumbnailPolicy.previewSourcePixels):nil
+                let source=kept ?? read ?? small
                 let image=source.flatMap{try? Exporter.preview($0,page:p)}.map{ThumbnailPolicy.reduced($0,to:ThumbnailPolicy.previewPixels)}
                 DispatchQueue.main.async {guard let self else{return};self.previewPending.remove(p.id)
+                    if let read {self.previewSources[p.path]=read}
                     guard let image else{self.previewFailures[p.id]=(look,(self.previewFailures[p.id]?.look==look ? self.previewFailures[p.id]!.count:0)+1);return}
                     self.previewFailures[p.id]=nil
                     self.previewThumbs[p.id]=PreviewThumbnail(NSImage(cgImage:image,size:NSSize(width:image.width,height:image.height)),look)
@@ -445,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     /// Looks at the rows on screen every couple of seconds. A row with no picture and nothing under way to get one
     /// is asked for again, and a request that never came back is forgotten so that it can be made anew.
     func checkThumbnails(){
+        checkDisplay()
         guard window.isVisible,!project.pages.isEmpty else{return}
         for (path,asked) in thumbnailPending where Date().timeIntervalSince(asked)>ThumbnailPolicy.patience && thumbnailQueue.operationCount==0 {
             thumbnailPending[path]=nil;thumbnailRecoveries+=1
@@ -486,17 +500,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     func loadCurrent(){
         guard let i=current else{return};let p=project.pages[i],token=UUID();displayToken=token
         original=nil;canvas.placeholder="";canvas.image=nil;canvas.quad=p.quad;canvas.fit();canvas.forgetCloneSource();refreshDetail()
-        displayQueue.cancelAllOperations()
+        displayQueue.cancelAllOperations();displayAsked=Date()
         // A neighbour of the last photograph is usually decoded already.
-        if let ready=decoded[p.path] {present(ready);readAhead(from:i);return}
+        if let ready=decoded[p.path] {displayFailures=0;thumbnailQueue.isSuspended=false;present(ready);readAhead(from:i);return}
+        // The page on screen comes first: sidebar pictures wait until it is read. The system decodes one HEIC at
+        // a time, and a line of sidebar pictures ahead of it kept the page blank for seconds.
+        thumbnailQueue.isSuspended=true
+        // A blank canvas for more than a moment says what it is waiting for.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.8){[weak self] in guard let self,self.displayToken==token,self.original==nil,self.canvas.placeholder.isEmpty else{return};self.canvas.placeholder="Reading the photograph…"}
         displayQueue.addOperation{[weak self] in
             // It may have been read ahead while this waited its turn.
             let ready=DispatchQueue.main.sync{self?.decoded[p.path]}
             let result=ready.map{Result<CGImage,Error>.success($0)} ?? Result {try Imaging.load(URL(fileURLWithPath:p.path),maxPixel:3200)}
-            DispatchQueue.main.async {guard let self,self.displayToken==token else{return};switch result {case .success(let image):self.decoded[p.path]=image;self.present(image);self.readAhead(from:i);case .failure(let e):
-                // An incomplete file says so on the canvas: looking for it elsewhere would not help.
-                let cutShort=Imaging.incomplete(URL(fileURLWithPath:p.path)) != nil
-                self.canvas.placeholder=Imaging.isHeld(p.path) ? "This photograph was set aside after KettleStitch closed unexpectedly\nFile ▸ Try Set-Aside Photographs Again reads it once more":cutShort ? "This photograph’s file is incomplete\nCopy it again from where it came, to the same place":"Could not load this photograph\nFile ▸ Locate Missing Photographs… finds moved files";self.status.stringValue=e.localizedDescription}}
+            DispatchQueue.main.async {guard let self else{return}
+                guard self.displayToken==token else{
+                    // Asked for and then passed by: the work is kept if the page is still a neighbour, not thrown away.
+                    if case .success(let image)=result,let now=self.current,[now-1,now,now+1].contains(where:{self.project.pages.indices.contains($0) && self.project.pages[$0].path==p.path}) {self.decoded[p.path]=image}
+                    return
+                }
+                self.thumbnailQueue.isSuspended=false
+                switch result {
+                case .success(let image):self.displayFailures=0;self.decoded[p.path]=image;self.canvas.placeholder="";self.present(image);self.readAhead(from:i)
+                case .failure(let e):
+                    // A file that is there and whole is tried again before the page is called unreadable: a read can fail once.
+                    let url=URL(fileURLWithPath:p.path),cutShort=Imaging.incomplete(url) != nil,held=Imaging.isHeld(p.path)
+                    if !cutShort,!held,FileManager.default.fileExists(atPath:p.path),self.displayFailures<2 {
+                        self.displayFailures+=1;self.displayRecoveries+=1
+                        DispatchQueue.main.asyncAfter(deadline:.now()+0.4){[weak self] in guard let self,self.displayToken==token else{return};self.loadCurrent()}
+                        return
+                    }
+                    self.displayFailures=0
+                    self.canvas.placeholder=held ? "This photograph was set aside after KettleStitch closed unexpectedly\nFile ▸ Try Set-Aside Photographs Again reads it once more":cutShort ? "This photograph’s file is incomplete\nCopy it again from where it came, to the same place":"Could not load this photograph\nFile ▸ Locate Missing Photographs… finds moved files";self.status.stringValue=e.localizedDescription
+                }
+            }
+        }
+    }
+    /// Looked at every couple of seconds with the sidebar: a page that was asked for and never came, or a preview
+    /// that never arrived, with nothing at work on it, is asked for again. Whatever lost it, the canvas does not stay blank.
+    func checkDisplay(){
+        // Sidebar pictures are never held back for long, whatever became of the load they were waiting for.
+        if thumbnailQueue.isSuspended,displayQueue.operationCount==0 || Date().timeIntervalSince(displayAsked ?? .distantPast)>5 {thumbnailQueue.isSuspended=false}
+        guard window.isVisible,let i=current,displayQueue.operationCount==0,Date().timeIntervalSince(displayAsked ?? .distantPast)>1.5 else{return}
+        let failed = !canvas.placeholder.isEmpty && canvas.placeholder != "Reading the photograph…"
+        if original == nil {
+            guard !failed,FileManager.default.fileExists(atPath:project.pages[i].path) else{return}
+            displayRecoveries+=1;loadCurrent()
+        } else if canvas.preview,!canvas.outputShown || canvas.image == nil {
+            displayRecoveries+=1;displayAsked=Date();renderPreview()
+        } else if !canvas.preview,canvas.image == nil {
+            displayRecoveries+=1;displayAsked=Date();canvas.image=original;showPhotograph()
         }
     }
     func present(_ image:CGImage){original=image;if canvas.preview{renderPreview()}else{canvas.image=image;showPhotograph()}}
@@ -1034,7 +1086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if on{canvas.smudgeMode=false;canvas.cloneMode=false;showSmudgeState();renderPreview()}else if original != nil{displayToken=UUID();canvas.image=original;canvas.fit();showPhotograph()}
     }
     @objc func togglePreview(){setPreview(!canvas.preview)}
-    func renderPreview(){guard let image=original,let i=current else{return};let p=project.pages[i],token=UUID();displayToken=token
+    func renderPreview(){guard let image=original,let i=current else{return};let p=project.pages[i],token=UUID();displayToken=token;displayAsked=Date()
         displayQueue.cancelAllOperations()
         displayQueue.addOperation{[weak self] in let result=Result{try Exporter.preview(image,page:p)};DispatchQueue.main.async {guard let self,self.displayToken==token,self.canvas.preview else{return};switch result{
             case .success(let output):
@@ -1291,7 +1343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
     /// Replaces the project on screen with another. What was open has been saved or let go by now.
     func show(_ loaded:Project,at url:URL){
-        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];reloadPages();selectCurrent();DispatchQueue.main.async{self.findMissingPhotographs()}}
+        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];reloadPages();selectCurrent();DispatchQueue.main.async{self.findMissingPhotographs()}}
     }
     @objc func locatePhotographs(){findMissingPhotographs();if Relink.missing(project.pages,exists:FileManager.default.fileExists(atPath:)).isEmpty {status.stringValue="Every photograph is where the project expects it"}}
     /// A project holds each photograph's full path. When some are gone, the project's own folder is tried first;
@@ -1686,6 +1738,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     /// `i` is the corner as seen, clockwise from top-left; the canvas wants the stored one.
     func selectCorner(_ i:Int,keyboard:Bool=false){if canvas.preview{setPreview(false)};canvas.selectCorner(canvas.turn.storedCorner(seenAt:i),keyboard:keyboard);window.makeFirstResponder(canvas)}
     func handleKey(_ e:NSEvent)->Bool {
+        // A stress run is driven by its own script; keys meant for another app are not to steer it.
+        if stressRunning {return false}
         guard !e.modifierFlags.contains(.command),!e.modifierFlags.contains(.control),let typed=e.charactersIgnoringModifiers?.lowercased() else{return false}
         // What follows is written for the default keys. A key the user has given to a command arrives here as that
         // command's default key; a key whose command has moved away does nothing.

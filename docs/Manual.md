@@ -254,6 +254,8 @@ A model's corners are estimates; treat them like any other proposal.
 
 **macOS will not open the app.** It is not notarized. Try to open it once, then use System Settings ▸ Privacy & Security ▸ Open Anyway. The README's install section has the steps.
 
+**The page stays blank.** The canvas says "Reading the photograph…" when a page takes more than a moment, and every couple of seconds KettleStitch checks that the page on screen did arrive and asks for it again if not. If a page stays blank with no message for longer than that, please report what you had just done. The picture cannot be dragged out of the window: at least a margin of it always stays in view, and **f** fits it again.
+
 **A sidebar row shows a warning triangle.** The photograph is missing, cannot be read, or is an incomplete file. Use File ▸ Locate Missing Photographs… if it was moved.
 
 **"…is incomplete: the file ends before the picture does."** The photograph's file was cut short, usually by an interrupted copy or download. macOS would still open such a file and show gray or black where the picture is missing, so KettleStitch checks each file itself and refuses these: you are told at import, the page is marked in the sidebar, and an export stops rather than include it. Copy the file again from the camera or wherever it came from, to the same place, and the page works as it is; KettleStitch looks again when you come back to it.

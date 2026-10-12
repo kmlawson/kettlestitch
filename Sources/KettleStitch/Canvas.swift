@@ -59,7 +59,15 @@ final class CropCanvas: NSView {
     private var splitStart=0.0
     var isDraggingSplit: Bool {splitGrip != nil}
     var zoom: CGFloat=1 {didSet{needsDisplay=true}}
-    var pan=CGPoint.zero
+    /// How far the picture is moved from the middle of the view. It can be moved until only a margin of it is left
+    /// in view, never right out of sight, where a page would look as if it had not loaded.
+    var pan=CGPoint.zero {didSet{
+        guard image != nil,bounds.width>0 else{return}
+        let shown=shownSize,scale=min((bounds.width-64)/shown.width,(bounds.height-64)/shown.height)*zoom,keep:CGFloat=80
+        let limitX=max(0,(bounds.width+shown.width*scale)/2-keep),limitY=max(0,(bounds.height+shown.height*scale)/2-keep)
+        let held=CGPoint(x:min(limitX,max(-limitX,pan.x)),y:min(limitY,max(-limitY,pan.y)))
+        if held != pan {pan=held}
+    }}
     var onCommit: ((Quad)->Void)?
     var onNavigate: ((Int)->Void)?
     var onAccept: (()->Void)?

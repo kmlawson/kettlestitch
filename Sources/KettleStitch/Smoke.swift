@@ -489,6 +489,25 @@ extension AppDelegate {
                 self.window.makeFirstResponder(canvas)
                 print("SELECT_ALL passed")
             }
+            // A page that was asked for and never came is asked for again, and the picture cannot be dragged out of sight.
+            do {
+                func settle(_ done:()->Bool){let end=Date()+20;while !done() && Date()<end {RunLoop.current.run(until:Date()+0.05)}}
+                self.project.selected=0;self.selectCurrent();self.setPreview(false);settle{self.original != nil}
+                // Whatever loses a load, the regular check notices the blank canvas.
+                self.displayToken=UUID();self.original=nil;canvas.image=nil;self.displayAsked=Date(timeIntervalSinceNow:-10);let before=self.displayRecoveries
+                self.checkThumbnails();settle{self.original != nil && canvas.image != nil}
+                precondition(self.original != nil && canvas.image != nil && self.displayRecoveries==before+1,"A lost photograph is read again")
+                self.setPreview(true);settle{canvas.outputShown}
+                self.displayToken=UUID();canvas.image=nil;self.displayAsked=Date(timeIntervalSinceNow:-10)
+                self.checkThumbnails();settle{canvas.outputShown && canvas.image != nil}
+                precondition(canvas.outputShown && canvas.image != nil && self.displayRecoveries==before+2,"A lost preview is rendered again")
+                precondition(!self.thumbnailQueue.isSuspended,"Sidebar pictures are not left waiting")
+                self.setPreview(false);settle{canvas.image != nil && !canvas.outputShown}
+                canvas.pan=CGPoint(x:100000,y:-100000)
+                precondition(canvas.imageRect.intersects(canvas.bounds.insetBy(dx:40,dy:40)),"Dragged as far as it goes, part of the picture is still in view: \(canvas.imageRect) in \(canvas.bounds)")
+                canvas.fit()
+                print("DISPLAY_RECOVERY passed")
+            }
             // Pages are reordered by moving their rows; the page on screen stays on screen and Undo puts them back.
             let order=self.project.pages.map{$0.id}
             self.project.selected=0;self.selectCurrent();self.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
@@ -642,6 +661,71 @@ extension AppDelegate {
                     try? rep.representation(using:.png,properties:[:])?.write(to:URL(fileURLWithPath:dir).appendingPathComponent("sidebar-large.png"))
                     self.setSidebarLarge(false);self.unsaved=false;exit(0)
                 }
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--stress") {
+            // Many edits and steps in quick succession, as a person works: after each burst the page on screen must
+            // show, and the time it takes is measured. Every step is its own turn of the main thread, as a key press is.
+            setvbuf(stdout,nil,_IONBF,0)
+            stressRunning=true
+            func after(_ seconds:Double,_ work:@escaping()->Void){DispatchQueue.main.asyncAfter(deadline:.now()+seconds,execute:work)}
+            after(3){
+                var bw=Adjustments();bw.cleanup = .blackAndWhite
+                // A project that already has its own settings is stressed as it is.
+                if !self.project.pages.contains(where:{$0.adjustments != nil}) {for i in self.project.pages.indices {self.project.pages[i].adjustments=bw;if i%3 != 0 {self.project.pages[i].split=PageSplit(top:0.5,bottom:0.5)}}}
+                self.project.selected=0;self.selectCurrent();self.setPreview(true)
+                func shown()->Bool {self.original != nil && self.canvas.image != nil && self.canvas.outputShown && self.displayQueue.operationCount==0}
+                var seed:UInt64=UInt64(CommandLine.arguments.last.flatMap{UInt64($0)} ?? 42)
+                func random(_ n:Int)->Int {seed=seed &* 6364136223846793005 &+ 1442695040888963407;return Int((seed>>33)%UInt64(n))}
+                var times:[Double]=[],stuck=0
+                let rounds=120
+                func act()->String {
+                    switch random(17) {
+                    case 9:self.proposeSplit();return "propose"
+                    case 10:self.table.selectRowIndexes(IndexSet(integersIn:0..<self.project.pages.count),byExtendingSelection:false);var a=self.project.pages[self.project.selected].adjustments ?? Adjustments();a.contrast=Double(random(20))/100;self.setAdjustments(a);self.table.selectRowIndexes(IndexSet(integer:self.project.selected),byExtendingSelection:false);return "all-slider"
+                    case 11:self.copyPreviousAdjustments();return "copyadj"
+                    case 12:self.rotate();return "rotate"
+                    case 13:self.accept();return "accept"
+                    case 14:self.detectCurrent();return "detect"
+                    case 15:self.redo();return "redo"
+                    case 16:self.resetCrop();return "full"
+                    case 0,1:self.navigate(1);return "next"
+                    case 2:self.navigate(-1);return "back"
+                    case 3:self.moveSplit(0.002);return "split"
+                    case 4:var a=self.project.pages[self.project.selected].adjustments ?? Adjustments();a.brightness=Double(random(20))/100;self.setAdjustments(a);return "slider"
+                    case 5:self.copyPrevious();return "copycrop"
+                    case 6:self.resizeSide("h",inward:random(2)==0);return "side"
+                    case 7:self.turnDeskew(0.1);return "tilt"
+                    default:self.undo();return "undo"
+                    }
+                }
+                func finish(){
+                    let sorted=times.sorted()
+                    print("STRESS \(rounds) rounds: stuck \(stuck), median \(String(format:"%.2f",sorted.isEmpty ? 0:sorted[sorted.count/2]))s, worst \(String(format:"%.2f",sorted.last ?? 0))s")
+                    self.unsaved=false;exit(stuck==0 ? 0:1)
+                }
+                func round(_ number:Int){
+                    guard number<rounds else{finish();return}
+                    var did:[String]=[],left=3+random(6)
+                    func step(){
+                        guard left>0 else{wait(Date());return}
+                        left-=1;did.append(act());after(Double(random(4))*0.04){step()}
+                    }
+                    func wait(_ began:Date){
+                        let took=Date().timeIntervalSince(began)
+                        if shown() || took>25 {
+                            if shown() {times.append(took)} else {
+                                stuck+=1
+                                print("STRESS round \(number) STUCK after \(did): page \(self.project.selected) original=\(self.original != nil) image=\(self.canvas.image != nil) output=\(self.canvas.outputShown) preview=\(self.canvas.preview) queued=\(self.displayQueue.operationCount) thumbs=\(self.thumbnailQueue.operationCount) placeholder=\(self.canvas.placeholder)")
+                            }
+                            if took>2 {print("STRESS round \(number) slow \(String(format:"%.1f",took))s after \(did), thumbs queued \(self.thumbnailQueue.operationCount)")}
+                            round(number+1)
+                        } else {after(0.02){wait(began)}}
+                    }
+                    step()
+                }
+                round(0)
             }
             return
         }
