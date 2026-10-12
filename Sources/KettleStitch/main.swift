@@ -1346,7 +1346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let partial=found.partialExport {
             // Only ever a file this app named as its own unfinished export.
             let url=URL(fileURLWithPath:partial)
-            if url.lastPathComponent.hasPrefix(".partial-"),url.pathExtension=="pdf" {try? FileManager.default.removeItem(at:url)}
+            if url.lastPathComponent.hasPrefix(".partial-") && url.pathExtension=="pdf" || url.lastPathComponent.hasPrefix("KettleStitch export ") && url.lastPathComponent.hasSuffix(".partial.pdf") {try? FileManager.default.removeItem(at:url)}
         }
         Imaging.hold(found.suspects)
         let kept=recoveryEntries().filter{$0.reason.needsAttention}.count,lines=found.account(recoverable:kept)
@@ -1456,8 +1456,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             do{
                 var finished=true
                 if options.format == .pdf {
-                    let temp=destination.deletingLastPathComponent().appendingPathComponent(".partial-\(UUID().uuidString).pdf")
+                    // The PDF is written out of sight, in a folder the system keeps on the same disk for files being
+                    // saved, and moved into place when whole. Written in the destination folder under a name beginning
+                    // with a dot, it stayed dimmed in the Finder after being renamed, as if it were still hidden.
+                    let holding=(try? FileManager.default.url(for:.itemReplacementDirectory,in:.userDomainMask,appropriateFor:destination,create:true)) ?? destination.deletingLastPathComponent()
+                    let away=holding != destination.deletingLastPathComponent()
+                    let temp=holding.appendingPathComponent("KettleStitch export \(UUID().uuidString).partial.pdf")
                     self?.updateJournal{$0.partialExport=temp.path}
+                    defer{if away {try? FileManager.default.removeItem(at:holding)}}
                     do{
                         let writer=try PDFWriter(url:temp,password:options.password)
                         for (i,page) in pages.enumerated() {if cancelled(){finished=false;break};try autoreleasepool{try writer.add(page,options:options)};report(i)}

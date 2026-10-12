@@ -460,6 +460,23 @@ extension AppDelegate {
                 self.commitAdjustments();self.project.pages[0]=kept;self.undoStack.removeAll();self.redoStack.removeAll();self.setPreview(false);self.loadCurrent()
                 print("RETOUCH_MODES passed")
             }
+            // An exported PDF arrives whole and in plain sight, with nothing else left beside it, the first time and when replacing one.
+            do {
+                let out=self.supportURL.appendingPathComponent("Export Check",isDirectory:true);try? FileManager.default.removeItem(at:out);try? FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
+                let pdf=out.appendingPathComponent("Book.pdf"),two=Array(self.project.pages.prefix(2))
+                var options=ExportOptions();options.format = .pdf;options.maxDPI=72
+                for round in ["first","replacing"] {
+                    self.runExport(two,options,pdf)
+                    let end=Date()+90;while self.exporting && Date()<end {RunLoop.current.run(until:Date()+0.05)};RunLoop.current.run(until:Date()+0.2)
+                    let listed=(try? FileManager.default.contentsOfDirectory(atPath:out.path)) ?? []
+                    precondition(!self.exporting && listed==["Book.pdf"],"\(round): only the PDF is in the folder, \(listed)")
+                    precondition((try? pdf.resourceValues(forKeys:[.isHiddenKey]))?.isHidden==false && self.status.stringValue.hasPrefix("Exported"),"\(round): \(self.status.stringValue)")
+                    precondition((try? PDFWriter.verify(pdf,pages:two.map{Exporter.quads(for:$0,options:options).count}.reduce(0,+),atLeast:1000,password:nil)) != nil,"\(round): the PDF is whole")
+                    precondition(self.journal.partialExport==nil && self.journal.exportDestination==nil,"Nothing is noted as under way once it is done")
+                }
+                try? FileManager.default.removeItem(at:out)
+                print("EXPORT_PDF passed")
+            }
             // Pages are reordered by moving their rows; the page on screen stays on screen and Undo puts them back.
             let order=self.project.pages.map{$0.id}
             self.project.selected=0;self.selectCurrent();self.table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
