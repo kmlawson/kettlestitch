@@ -182,7 +182,7 @@ extension AppDelegate: NSToolbarDelegate {
         for item in [sidebarItem!,main,inspectorItem!] {split.addSplitViewItem(item)}
         window.contentViewController=split;window.setContentSize(NSSize(width:1360,height:860));window.center()
         if testDirectory == nil {split.splitView.autosaveName="KettleStitchSplit";window.setFrameAutosaveName("KettleStitchWindow")}
-        let toolbar=NSToolbar(identifier:"KettleStitchToolbar");toolbar.delegate=self;toolbar.displayMode = .iconOnly
+        let toolbar=NSToolbar(identifier:"KettleStitchToolbar2");toolbar.delegate=self;toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization=true;toolbar.autosavesConfiguration=testDirectory == nil
         window.toolbar=toolbar
     }
@@ -230,7 +230,7 @@ extension AppDelegate: NSToolbarDelegate {
         return item
     }
     func toolbarDefaultItemIdentifiers(_ toolbar:NSToolbar)->[NSToolbarItem.Identifier] {
-        [.toggleSidebar,.sidebarLayout,.sidebarTrackingSeparator,.importPhotos,.detect,.detectPending,.flexibleSpace,.rotateLeft,.rotateRight,.split,.preview,.zoom,.flexibleSpace,.flag,.claude,.accept,.space,.export,.inspector]
+        [.toggleSidebar,.sidebarLayout,.sidebarTrackingSeparator,.preview,.space,.importPhotos,.detect,.detectPending,.flexibleSpace,.rotateLeft,.rotateRight,.split,.zoom,.flexibleSpace,.flag,.claude,.accept,.space,.export,.inspector]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar:NSToolbar)->[NSToolbarItem.Identifier] {toolbarDefaultItemIdentifiers(toolbar)+[.space]}
     func toolbar(_ toolbar:NSToolbar,itemForItemIdentifier id:NSToolbarItem.Identifier,willBeInsertedIntoToolbar flag:Bool)->NSToolbarItem? {
@@ -250,9 +250,15 @@ extension AppDelegate: NSToolbarDelegate {
             sidebarLayoutItem=item;return item
         case .inspector:return toolbarItem(id,"Inspector",symbol("sidebar.right"),#selector(toggleInspector),"Show or hide the inspector")
         case .preview:
-            let group=NSToolbarItemGroup(itemIdentifier:id,images:[symbol("eye") ?? NSImage()],selectionMode:.selectAny,labels:["Preview"],target:self,action:#selector(togglePreview))
-            group.label="Preview";group.paletteLabel="Corrected Preview";group.toolTip="Show the corrected, adjusted result (p)";group.setSelected(canvas.preview,at:0);previewItem=group
-            return group
+            // Two segments, one always lit, so the window says which view is showing.
+            let control=NSSegmentedControl(images:[symbol("crop","crop.rotate") ?? NSImage(),symbol("eye") ?? NSImage()],trackingMode:.selectOne,target:self,action:#selector(viewSegment(_:)))
+            control.segmentStyle = .separated;control.selectedSegmentBezelColor = .controlAccentColor;control.selectedSegment=canvas.preview ? 1:0
+            for (segment,name) in ["Crop","Corrected Preview"].enumerated() {control.image(forSegment:segment)?.accessibilityDescription=name}
+            let item=NSToolbarItem(itemIdentifier:id);item.view=control;item.label="Crop / Preview";item.paletteLabel="Crop / Preview";previewItem=control;showViewTips()
+            let menu=NSMenuItem(title:"View",action:nil,keyEquivalent:""),choices=NSMenu()
+            for (title,action) in [("Crop",#selector(showCropView)),("Corrected Preview",#selector(showPreviewView))] {choices.addItem(withTitle:title,action:action,keyEquivalent:"").target=self}
+            menu.submenu=choices;item.menuFormRepresentation=menu
+            return item
         case .zoom:
             let images=[symbol("minus.magnifyingglass"),symbol("arrow.up.left.and.arrow.down.right","1.magnifyingglass"),symbol("plus.magnifyingglass")].map{$0 ?? NSImage()}
             let group=NSToolbarItemGroup(itemIdentifier:id,images:images,selectionMode:.momentary,labels:["Zoom Out","Fit","Zoom In"],target:self,action:#selector(zoomSegment(_:)))
@@ -262,4 +268,11 @@ extension AppDelegate: NSToolbarDelegate {
         }
     }
     @objc func toggleInspector(){inspectorItem.animator().isCollapsed.toggle()}
+    /// The toolbar's Crop and Preview tips name the key that switches between them, whichever it now is.
+    func showViewTips(){
+        guard let control=previewItem else{return}
+        let key=keyBindings.stroke(for:"preview")?.display ?? "p"
+        control.setToolTip("Crop: the photograph with its cropping frame, to adjust (\(key) switches)",forSegment:0)
+        control.setToolTip("Corrected Preview: the cropped, straightened and adjusted result (\(key) switches)",forSegment:1)
+    }
 }

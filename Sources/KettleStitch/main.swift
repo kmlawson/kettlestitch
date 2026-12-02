@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     let split=NSSplitViewController()
     var sidebarItem: NSSplitViewItem!
     var inspectorItem: NSSplitViewItem!
-    var previewItem: NSToolbarItemGroup?
+    var previewItem: NSSegmentedControl?
     let queue=OperationQueue()
     let displayQueue=OperationQueue()
     let exportQueue=OperationQueue()
@@ -1141,11 +1141,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
     func setPreview(_ on:Bool){
         let changed=canvas.preview != on
-        canvas.preview=on;previewItem?.setSelected(on,at:0)
+        canvas.preview=on;previewItem?.selectedSegment=on ? 1:0
         if changed {table.reloadData(forRowIndexes:IndexSet(integersIn:0..<project.pages.count),columnIndexes:IndexSet(integer:0))}
         if on{canvas.smudgeMode=false;canvas.cloneMode=false;showSmudgeState();renderPreview()}else if original != nil{displayToken=UUID();canvas.image=original;canvas.fit();showPhotograph()}
     }
     @objc func togglePreview(){setPreview(!canvas.preview)}
+    /// A project that is opened or started shows Crop, whatever the last one was left on. Its pages load next, so there is nothing to redraw here.
+    func startInCropView(){canvas.preview=false;previewItem?.selectedSegment=0}
+    @objc func viewSegment(_ sender:NSSegmentedControl){guard current != nil else{sender.selectedSegment=canvas.preview ? 1:0;return};setPreview(sender.selectedSegment==1)}
+    @objc func showCropView(){setPreview(false)}
+    @objc func showPreviewView(){if current != nil {setPreview(true)}}
     func renderPreview(){guard let image=original,let i=current else{return};let p=project.pages[i],token=UUID();displayToken=token;displayAsked=Date()
         displayQueue.cancelAllOperations()
         displayQueue.addOperation{[weak self] in let result=Result{try Exporter.preview(image,page:p)};DispatchQueue.main.async {guard let self,self.displayToken==token,self.canvas.preview else{return};switch result{
@@ -1320,7 +1325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let panel=NSSavePanel();panel.nameFieldStringValue="Book.kettlestitch";panel.message="Choose where to save the new project."
         guard panel.runModal() == .OK,let url=panel.url else{return}
         guard readyToReplace() else{return}
-        do{let fresh=Project();try fresh.save(url);writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();deviationCache=nil;decoded=[:];project=fresh;projectURL=url;undoStack=[];redoStack=[];unsaved=false;untitledChanged=false;noteRecent();updateTitle();reloadPages();selectCurrent()}catch{showError(error)}
+        do{let fresh=Project();try fresh.save(url);writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();deviationCache=nil;decoded=[:];project=fresh;projectURL=url;undoStack=[];redoStack=[];unsaved=false;untitledChanged=false;noteRecent();updateTitle();startInCropView();reloadPages();selectCurrent()}catch{showError(error)}
     }
     @objc func importImages(){
         let panel=NSOpenPanel();panel.canChooseFiles=true;panel.canChooseDirectories=true;panel.allowsMultipleSelection=true;panel.message="Choose photographs or a folder. Subfolders are not imported."
@@ -1403,7 +1408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     }
     /// Replaces the project on screen with another. What was open has been saved or let go by now.
     func show(_ loaded:Project,at url:URL){
-        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];reloadPages();selectCurrent();prefetchQueue.cancelAllOperations();DispatchQueue.main.async{self.findMissingPhotographs();self.prefetch()}}
+        do{writeUntitled();stop();dropRecoveryCopy();sessionID=UUID();saveFailure=nil;deviationCache=nil;generation=UUID();decoded=[:];project=loaded;project.selected=min(max(0,project.selected),max(0,project.pages.count-1));projectURL=url;unsaved=false;untitledChanged=false;noteRecent();updateTitle();undoStack=[];redoStack=[];thumbs=[:];previewSources=[:];previewThumbs=[:];turnedThumbs=[:];thumbnailPending=[:];thumbnailFailures=[:];pixelSizes=[:];startInCropView();reloadPages();selectCurrent();prefetchQueue.cancelAllOperations();DispatchQueue.main.async{self.findMissingPhotographs();self.prefetch()}}
     }
     @objc func locatePhotographs(){findMissingPhotographs();if Relink.missing(project.pages,exists:FileManager.default.fileExists(atPath:)).isEmpty {status.stringValue="Every photograph is where the project expects it"}}
     /// A project holds each photograph's full path. When some are gone, the project's own folder is tried first;
@@ -1879,6 +1884,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             }
         }
         if let main=NSApp.mainMenu {visit(main)}
+        showViewTips()
         for (label,entry) in zip(shortcutKeyLabels,ShortcutReference.brief(with:keyBindings)) {label.0.stringValue=entry.keys;label.1.stringValue=entry.action}
         shortcuts?.window.close();shortcuts=nil
     }

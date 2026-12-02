@@ -176,7 +176,7 @@ Smudges and cloned areas lie on the photograph, so they stay on the same text wh
 
 ## Preview
 
-**p** shows the page as it will be exported: cropped, straightened, split and with its image settings. It stays on as you move between pages, and while it is on the sidebar shows the corrected pages too. A split spread is shown as its two pages with a black band between them.
+The window has two views, chosen with the **Crop / Preview** toggle at the left of the toolbar, whose lit half shows which one is on, or switched with **p**. **Crop**, where every project starts, shows the photograph with its cropping frame to adjust. **Preview** shows the page as it will be exported: cropped, straightened, split and with its image settings. It stays on as you move between pages, and while it is on the sidebar shows the corrected pages too. A split spread is shown as its two pages with a black band between them.
 
 Selecting a corner or edge, picking up the smudge brush or drawing a picture zone turns the preview off, since those work on the photograph.
 
@@ -194,7 +194,7 @@ A page that stands well apart is marked ⚠︎ with the reason in the sidebar, a
 - **Format**: one PDF; one **PDF with Apple Vision OCR**, which adds an invisible layer of recognised text so the PDF can be searched and copied from; or a folder of JPEG, PNG or TIFF files.
 - **Text Language**, for the OCR format: automatic unless you choose one.
 - **Split Pages**: left half first, right half first, or ignore splits.
-- **JPEG Quality**: for JPEG files and for colour and grayscale pages inside a PDF. Black & White pages are stored as compact one-bit images.
+- **JPEG Quality**: set with the slider or by typing a number in the box; the number in the box is the one used. For JPEG files and for colour and grayscale pages inside a PDF. Black & White pages are stored as compact one-bit images.
 - **Maximum DPI**: reduces pages above the limit, for a smaller file. Pages are never enlarged.
 
 The choices are remembered. The progress in the status bar counts output pages, so a split spread counts as two, and it stays until the file is complete. A PDF is written to a temporary file and moved into place only when finished, so stopping leaves no partial PDF. Image files go into a new dated folder and are named after the originals.

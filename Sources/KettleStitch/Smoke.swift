@@ -24,6 +24,15 @@ extension AppDelegate {
             snapshot(view.superview ?? view,"window.png")
             snapshot(ExportSheetController(options:self.exportOptions,selectedCount:1,totalCount:self.project.pages.count).panel.contentView!,"export-sheet.png")
             snapshot(SettingsController().window.contentView!,"settings.png")
+            // A quality typed into the box is the one exported, even when Return was never pressed and the slider is elsewhere.
+            do {
+                var options=self.exportOptions;options.format = .jpeg;options.jpegQuality=0.85
+                let sheet=ExportSheetController(options:options,selectedCount:1,totalCount:self.project.pages.count)
+                var got:ExportOptions?;sheet.completion={o,_ in got=o}
+                sheet.qualityField.stringValue="42";sheet.export(nil)
+                precondition(got.map{abs($0.jpegQuality-0.42)<0.001}==true,"The typed quality is exported, not the slider's")
+                print("EXPORT_TYPED_QUALITY passed")
+            }
             // Menu rules as the real window sees them, including while a field is being edited.
             func enabled(_ action:Selector)->Bool {self.validateMenuItem(NSMenuItem(title:"",action:action,keyEquivalent:""))}
             precondition(enabled(#selector(self.removePages)) && enabled(#selector(self.next)) && !enabled(#selector(self.previous)) && !enabled(#selector(self.stop)) && !enabled(#selector(self.undo)))
@@ -42,6 +51,18 @@ extension AppDelegate {
             let shade=whole.colorAt(x:Int(corner.x*scale),y:Int((view.isFlipped ? corner.y:view.bounds.height-corner.y)*scale))?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1
             precondition(shade<0.25,"The canvas is hidden: its corner shows \(shade) instead of the dark surround")
             print("CANVAS_VISIBLE passed")
+            // The toolbar's Crop / Preview toggle always lights the view on screen, whichever way it was changed.
+            if let control=self.previewItem {
+                let frame=self.window.contentView!.superview!
+                precondition(control.selectedSegment==0,"Crop is lit while the photograph is shown");snapshot(frame,"view-crop.png")
+                precondition(self.handleKey(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:self.window.windowNumber,context:nil,characters:"p",charactersIgnoringModifiers:"p",isARepeat:false,keyCode:35)!));precondition(self.canvas.preview && control.selectedSegment==1,"p lights Preview");snapshot(frame,"view-preview.png")
+                control.selectedSegment=0;control.sendAction(control.action,to:control.target)
+                precondition(!self.canvas.preview,"Clicking Crop leaves the preview")
+                control.selectedSegment=1;control.sendAction(control.action,to:control.target)
+                precondition(self.canvas.preview,"Clicking Preview shows it");self.setPreview(false)
+                precondition(control.selectedSegment==0 && control.toolTip(forSegment:0)?.contains("(p switches)")==true)
+                print("VIEW_TOGGLE passed")
+            }
             let didLoad=self.original != nil
             let canvas=self.canvas
             func mouse(_ type:NSEvent.EventType,_ point:CGPoint)->NSEvent {
@@ -617,8 +638,10 @@ extension AppDelegate {
                             print("INCOMPLETE_IMPORT passed")
                         }
                         print("DROP_PHOTOGRAPHS passed")
+                        self.setPreview(true)
                         self.receive([other])
                         precondition(self.projectURL==other && self.project.pages.count != count && self.window.title==other.deletingPathExtension().lastPathComponent,"A dropped project file is opened")
+                        precondition(!self.canvas.preview && self.previewItem?.selectedSegment==0,"A project opens in the Crop view, whatever the last one showed")
                         print("DROP_PROJECT passed")
                         DispatchQueue.main.asyncAfter(deadline:.now()+5){print("TERMINATE_REFUSED");exit(3)}
                         NSApp.terminate(nil)

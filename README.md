@@ -23,7 +23,7 @@ It is named after the kettle stitch, a knot that links one sewn section of a boo
 - **Working copies** of photographs on your Mac, so a book on a sleeping external disk still shows at once; exports always use the originals.
 - **Named presets** for image settings, applied to any selection of pages.
 - **Smudge brush** to blur text that should not be readable in the output, with adjustable grain so the patch stands out less, and a **clone brush** to paint a copy of one part of the page over another.
-- **Preview** of the corrected page as it will be exported, kept on as you move from page to page.
+- **Crop and Preview views**, toggled from the toolbar or with p: the preview shows the corrected page as it will be exported, and stays on as you move from page to page.
 - **Export** to PDF or to JPEG, PNG or TIFF. Exports carry no metadata from the photographs (no location, camera or owner), and PDFs carry no producer, creator or dates. OCR via Apple Vision is offered.
 - **Review tools**: accept pages as you go, flag ones to return to, and jump to pages whose crop is unlike the rest of the book.
 - **A second opinion** (optional): send a page to Claude, OpenAI or Gemini to have its crop and split checked. It is the only feature that uses the network. It talks to the provider directly with your own API key, which is kept in your keychain; nothing else needs to be installed. See [API keys and security](#api-keys-and-security).
@@ -158,7 +158,7 @@ Single keys act on the main window and are off while you type in a field. Letter
 
 | Key | Action |
 | --- | --- |
-| p | Corrected preview |
+| p | Switch between Crop and the corrected Preview |
 | v | Copy the previous photograph's image settings (cleanup, exposure, brightness, contrast, sharpness), with the preview on |
 | r | Turn the page clockwise |
 | Shift R | Turn the page counterclockwise |

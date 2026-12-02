@@ -34,6 +34,7 @@ final class ExportSheetController: NSObject {
         splits.toolTip="Pages with a split are exported as two pages. Choose which comes first, or export them whole."
         qualityField.alignment = .right;qualityField.widthAnchor.constraint(equalToConstant:54).isActive=true
         for control in [allPages,selectedPages,format,language,quality,qualityField,maxDPI] as [NSControl] {control.target=self;control.action=#selector(changed(_:))}
+        qualityField.delegate=self
 
         func label(_ text:String)->NSTextField {let l=NSTextField(labelWithString:text);l.alignment = .right;return l}
         func help(_ text:String)->NSTextField {let l=NSTextField(wrappingLabelWithString:text);l.font = .systemFont(ofSize:11);l.textColor = .secondaryLabelColor;l.preferredMaxLayoutWidth=340;return l}
@@ -72,11 +73,16 @@ final class ExportSheetController: NSObject {
     }
     var chosen:(title:String,format:ExportOptions.Format,searchable:Bool) {kinds[max(0,format.indexOfSelectedItem)]}
     @objc func changed(_ sender:Any?){
-        if (sender as? NSTextField)===qualityField {quality.doubleValue=min(100,max(10,Double(qualityField.stringValue.filter{$0.isNumber}) ?? quality.doubleValue))}
+        if (sender as? NSTextField)===qualityField {takeTypedQuality()}
         qualityField.stringValue="\(Int(quality.doubleValue.rounded()))%"
         language.isEnabled=chosen.searchable
         let lossy=chosen.format == .pdf || chosen.format == .jpeg
         quality.isEnabled=lossy;qualityField.isEnabled=lossy
+    }
+    /// The number in the quality box, as typed so far (it may still be being edited), moves the slider to it.
+    func takeTypedQuality(){
+        let typed=qualityField.currentEditor()?.string ?? qualityField.stringValue
+        if let value=Double(typed.filter{$0.isNumber}) {quality.doubleValue=min(100,max(10,value))}
     }
     func begin(on window:NSWindow,completion:@escaping(ExportOptions?,Bool)->Void){self.completion=completion;window.beginSheet(panel)}
     func finish(_ options:ExportOptions?){
@@ -85,6 +91,8 @@ final class ExportSheetController: NSObject {
     }
     @objc func cancel(_ sender:Any?){finish(nil)}
     @objc func export(_ sender:Any?){
+        // A number typed into the quality box counts even when Return or Tab was never pressed.
+        takeTypedQuality()
         var options=ExportOptions()
         options.format=chosen.format;options.searchableText=chosen.searchable
         options.textLanguage=language.indexOfSelectedItem>0 ? languages[language.indexOfSelectedItem-1]:nil
@@ -92,4 +100,9 @@ final class ExportSheetController: NSObject {
         options.jpegQuality=quality.doubleValue/100;options.maxDPI=limits[maxDPI.indexOfSelectedItem]
         finish(options)
     }
+}
+
+extension ExportSheetController: NSTextFieldDelegate {
+    /// The slider follows the quality box as each digit is typed; the box itself is tidied when editing ends.
+    func controlTextDidChange(_ note:Notification){if (note.object as? NSTextField)===qualityField {takeTypedQuality()}}
 }
