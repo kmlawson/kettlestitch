@@ -28,7 +28,7 @@ The user steers by small, frequent interaction changes. Follow the newest reques
 - `sample-images/1940.3/` holds 23 sample photographs, also ignored. Build test fixtures only from photographs that exist.
 - `.qa/` is for disposable evaluations and test-project copies, ignored.
 - The repository is public. Commits use a GitHub no-reply address; do not commit a personal email address, a home-folder path or an API key.
-- The version (0.5.0, build 11) is set by hand in `scripts/build-app.sh` and changed only when the user asks.
+- The version (0.5.1, build 12) is set by hand in `scripts/build-app.sh` and changed only when the user asks.
 
 ## Source map
 
