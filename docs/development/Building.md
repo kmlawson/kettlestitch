@@ -38,6 +38,7 @@ Setting `KETTLESTITCH_TEST_DIR` to a folder puts the app in test mode: it uses t
 | Run | What it does |
 | --- | --- |
 | `KettleStitch --smoke` | Drives the real window with synthetic keys and clicks, checks the results, writes screenshots to the test folder, and quits. Needs a project of at least two readable photographs. |
+| `KettleStitch --smoke-return` | Checks that Return and the keypad's Enter press the default button of the export sheet, the Recovery window and the preset alert, from a text field and elsewhere. Needs a project with a readable photograph. |
 | `KETTLESTITCH_SMOKE_FOLDER=… KETTLESTITCH_SMOKE_PROJECT=… KettleStitch` | Starts empty, imports the folder as a drop would, then opens the project. |
 | `KettleStitch --bench` | Times stepping through a long project near its start, middle and end. Needs more than 30 pages. |
 | `KettleStitch --bench --thumbs` | Exercises the sidebar pictures: removing pages, black-and-white preview, a lost picture, a stuck request, a missing file. Add `--early` to start while pictures are still loading. |

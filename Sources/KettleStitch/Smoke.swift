@@ -589,6 +589,69 @@ extension AppDelegate {
 
 extension AppDelegate {
     /// Checks an ordinary launch: nothing is shown until photographs or a project are handed to the app.
+    /// Return and Enter press the default button of each sheet and window that has one, wherever the keyboard is in it.
+    func runReturnSmoke(_ dir:String){
+        setvbuf(stdout,nil,_IONBF,0)
+        let started=Date()
+        Timer.scheduledTimer(withTimeInterval:0.25,repeats:true){timer in
+            guard (self.canvas.image != nil && Date().timeIntervalSince(started)>1) || Date().timeIntervalSince(started)>30 else{return}
+            timer.invalidate()
+            // Return, and the keypad's Enter, press the sheet's default button wherever the keyboard is in it; in the
+            // quality box too, which would otherwise keep the key for itself.
+            for (where_,chars,code) in [("quality box","\r",UInt16(36)),("quality box","\u{3}",UInt16(76)),("format menu","\r",UInt16(36)),("nothing","\r",UInt16(36)),("nothing","\u{3}",UInt16(76))] {
+                var options=self.exportOptions;options.format = .jpeg
+                let sheet=ExportSheetController(options:options,selectedCount:1,totalCount:self.project.pages.count)
+                var got:ExportOptions?
+                func until(_ done:()->Bool){let asked=Date();while !done() && Date().timeIntervalSince(asked)<3 {RunLoop.current.run(until:Date()+0.02)}}
+                until{self.window.attachedSheet==nil}
+                sheet.begin(on:self.window){o,_ in got=o}
+                let panel=sheet.panel
+                until{self.window.attachedSheet===panel && panel.isVisible}
+                panel.makeFirstResponder(where_=="quality box" ? sheet.qualityField:where_=="format menu" ? sheet.format:nil)
+                if where_=="quality box" {panel.fieldEditor(false,for:sheet.qualityField)?.string="37"}
+                let down=NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:code==76 ? .numericPad:[],timestamp:0,windowNumber:panel.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+                // A run started from the terminal cannot make the sheet the key window, and AppKit gives Return to the
+                // default button only in the key window. Outside a text field, check that Export is that button.
+                if where_=="quality box" {panel.sendEvent(down)}
+                else {
+                    precondition((panel.defaultButtonCell?.controlView as? NSButton)?.title=="Export…" && panel.defaultButtonCell?.isEnabled==true,"Export is the sheet's default button")
+                    panel.defaultButtonCell?.performClick(nil)
+                }
+                if self.window.attachedSheet != nil {self.window.endSheet(panel)}
+                until{self.window.attachedSheet==nil}
+                precondition(got != nil,"\(code==76 ? "Enter":"Return") with the keyboard in the \(where_) exports; sheet attached \(String(describing:self.window.attachedSheet)), visible \(panel.isVisible), first responder \(String(describing:panel.firstResponder))")
+                if where_=="quality box" {precondition(abs(got!.jpegQuality-0.37)<0.001,"and uses the quality being typed")}
+            }
+            print("EXPORT_RETURN passed")
+            // The other windows with a default button: the Recovery list's Open, and an alert with a field to type in.
+            do {
+                func press(_ window:NSWindow,_ chars:String,_ code:UInt16){
+                    for type in [NSEvent.EventType.keyDown,.keyUp] {window.sendEvent(NSEvent.keyEvent(with:type,location:.zero,modifierFlags:code==76 ? .numericPad:[],timestamp:0,windowNumber:window.windowNumber,context:nil,characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!)}
+                }
+                for (chars,code) in [("\r",UInt16(36)),("\u{3}",UInt16(76))] {
+                    let list=RecoveryController(),entry=RecoveryList.Entry(file:URL(fileURLWithPath:dir).appendingPathComponent("none.kettlestitch"),name:"Book",pageCount:2,missing:0,written:Date(),originalPath:nil,reason:.neverNamed,snapshot:nil)
+                    var opened=false;list.entries={[entry]};list.onOpen={_,saveAs in opened = !saveAs}
+                    list.reload();list.window.makeFirstResponder(list.table);press(list.window,chars,code);list.window.close()
+                    precondition(opened,"\(code==76 ? "Enter":"Return") opens the chosen recovery copy")
+                    // The preset alert, shown as a sheet so the run can answer it: Return in its name field presses Save.
+                    let (alert,name,_,returnKey)=self.presetAlert()
+                    var answer:NSApplication.ModalResponse?
+                    alert.beginSheetModal(for:self.window){answer=$0}
+                    let asked=Date();while self.window.attachedSheet !== alert.window && Date().timeIntervalSince(asked)<3 {RunLoop.current.run(until:Date()+0.02)}
+                    alert.window.makeFirstResponder(name);alert.window.fieldEditor(false,for:name)?.string="Text pages"
+                    press(alert.window,chars,code)
+                    while answer == nil && Date().timeIntervalSince(asked)<5 {RunLoop.current.run(until:Date()+0.02)}
+                    if answer == nil {self.window.endSheet(alert.window,returnCode:.abort)}
+                    withExtendedLifetime(returnKey){}
+                    while self.window.attachedSheet != nil && Date().timeIntervalSince(asked)<8 {RunLoop.current.run(until:Date()+0.02)}
+                    precondition(answer == .alertFirstButtonReturn && name.stringValue=="Text pages","\(code==76 ? "Enter":"Return") in the preset alert's name presses Save, not \(String(describing:answer))")
+                }
+                print("DEFAULT_BUTTONS_RETURN passed")
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+5){print("TERMINATE_REFUSED");self.write();exit(3)}
+            NSApp.terminate(nil)
+        }
+    }
     func runEmptySmoke(_ dir:String,folder:URL,project other:URL){
         setvbuf(stdout,nil,_IONBF,0)
         DispatchQueue.main.asyncAfter(deadline:.now()+1.5){

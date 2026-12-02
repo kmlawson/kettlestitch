@@ -105,4 +105,21 @@ final class ExportSheetController: NSObject {
 extension ExportSheetController: NSTextFieldDelegate {
     /// The slider follows the quality box as each digit is typed; the box itself is tidied when editing ends.
     func controlTextDidChange(_ note:Notification){if (note.object as? NSTextField)===qualityField {takeTypedQuality()}}
+    /// Return or Enter in the box exports, as it would anywhere else in the sheet; a field with an action of its own
+    /// otherwise keeps the key for itself and the Export button never sees it.
+    func control(_ control:NSControl,textView:NSTextView,doCommandBy command:Selector)->Bool {
+        guard command == #selector(NSResponder.insertNewline(_:)) || command == #selector(NSResponder.insertLineBreak(_:)) else{return false}
+        export(nil);return true
+    }
+}
+
+/// Makes Return and Enter in a text field press a window's default button. A field that ends editing on Return
+/// can otherwise keep the key, and the button is never pressed.
+final class ReturnPresses: NSObject, NSTextFieldDelegate {
+    let button: NSButton
+    init(_ button: NSButton) {self.button=button}
+    func control(_ control:NSControl,textView:NSTextView,doCommandBy command:Selector)->Bool {
+        guard command == #selector(NSResponder.insertNewline(_:)) || command == #selector(NSResponder.insertLineBreak(_:)),button.isEnabled else{return false}
+        button.performClick(nil);return true
+    }
 }

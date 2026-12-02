@@ -292,6 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
         if let folder=ProcessInfo.processInfo.environment["KETTLESTITCH_SMOKE_FOLDER"],let other=ProcessInfo.processInfo.environment["KETTLESTITCH_SMOKE_PROJECT"],let dir=testDirectory {runEmptySmoke(dir,folder:URL(fileURLWithPath:folder),project:URL(fileURLWithPath:other))}
         if CommandLine.arguments.contains("--smoke"),let dir=testDirectory {runSmoke(dir)}
+        if CommandLine.arguments.contains("--smoke-return"),let dir=testDirectory {runReturnSmoke(dir)}
         if CommandLine.arguments.contains("--bench"),testDirectory != nil {runBench()}
     }
     /// Moves sessions saved under an earlier name into place and copies its preferences, unless this name already has its own.
@@ -1243,14 +1244,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         keepPresets(PresetStore.adding(preset,to:presets));status.stringValue="Saved the preset “\(name.trimmingCharacters(in:.whitespacesAndNewlines))” · \(preset.summary)"
         return true
     }
-    @objc func savePresetAsked(){
-        guard current != nil else{NSSound.beep();return}
+    /// The alert that asks for a preset's name. Return or Enter in the name presses Save.
+    func presetAlert()->(alert:NSAlert,name:NSTextField,format:NSButton,returnKey:ReturnPresses) {
         let alert=NSAlert();alert.messageText="Save these image settings as a preset";alert.informativeText="The preset keeps this page's mode, exposure, brightness, contrast, sharpness and despeckle. Choose it later from the Preset menu to give them to the selected pages."
         let name=NSTextField(frame:NSRect(x:0,y:28,width:280,height:24));name.placeholderString="Name, such as Text pages"
         let format=NSButton(checkboxWithTitle:"Also keep this page's format (width or paper size)",target:nil,action:nil);format.frame=NSRect(x:0,y:0,width:280,height:20)
         let box=NSView(frame:NSRect(x:0,y:0,width:280,height:54));box.addSubview(name);box.addSubview(format);alert.accessoryView=box
-        alert.addButton(withTitle:"Save");alert.addButton(withTitle:"Cancel");alert.window.initialFirstResponder=name
-        guard alert.runModal() == .alertFirstButtonReturn else{return}
+        let save=alert.addButton(withTitle:"Save");alert.addButton(withTitle:"Cancel");alert.window.initialFirstResponder=name
+        let returnKey=ReturnPresses(save);name.delegate=returnKey
+        return (alert,name,format,returnKey)
+    }
+    @objc func savePresetAsked(){
+        guard current != nil else{NSSound.beep();return}
+        let (alert,name,format,returnKey)=presetAlert()
+        guard withExtendedLifetime(returnKey,{alert.runModal()}) == .alertFirstButtonReturn else{return}
         let chosen=name.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !chosen.isEmpty else{NSSound.beep();status.stringValue="A preset needs a name";return}
         if PresetStore.isTaken(chosen,in:presets) {

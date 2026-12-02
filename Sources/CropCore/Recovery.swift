@@ -67,6 +67,9 @@ public enum RecoveryList {
         public var reason: Reason
         /// The copy's session, or nil for an untitled session's file.
         public var snapshot: UUID?
+        public init(file: URL, name: String, pageCount: Int, missing: Int, written: Date, originalPath: String?, reason: Reason, snapshot: UUID?) {
+            self.file=file;self.name=name;self.pageCount=pageCount;self.missing=missing;self.written=written;self.originalPath=originalPath;self.reason=reason;self.snapshot=snapshot
+        }
     }
     /// Copies and untitled sessions that are there but cannot be read. They are listed, not passed over in silence:
     /// the user should know that something was kept and lost, and be able to remove it.
